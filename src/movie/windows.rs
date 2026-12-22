@@ -173,8 +173,8 @@ unsafe fn open(path: &Path) -> windows::core::Result<Engine> {
         )
         .ok()?;
         let hint = path.to_string_lossy().replace(['#', '%', '?'], "_");
+        // This starts loading. Calling Load as well would look for a file named by the hint.
         engine.0.SetSourceFromByteStream(file.as_ref(), &BSTR::from(hint))?;
-        engine.0.Load()?;
         Ok(engine)
     }
 }
