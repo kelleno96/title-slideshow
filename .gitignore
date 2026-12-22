@@ -1,0 +1,7 @@
+/target
+/dist
+.DS_Store
+# Never commit pictures; they may be private.
+*.jpg
+*.jpeg
+*.JPG
