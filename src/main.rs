@@ -201,6 +201,7 @@ struct App {
     last_activity: Instant,
     /// Monitors are only known once the window exists.
     placed: bool,
+    last_fit: Instant,
     _awake: KeepAwake,
 }
 
@@ -218,6 +219,7 @@ impl App {
             dragging: false,
             last_activity: Instant::now(),
             placed: false,
+            last_fit: Instant::now(),
             _awake: KeepAwake::start(),
         };
         // What to show: something dropped on the program, else the pictures the
@@ -273,6 +275,25 @@ impl App {
             if let Some(i) = names.position(|n| n == self.settings.monitor) {
                 ctx.send_viewport_cmd(ViewportCommand::SetMonitor(i));
             }
+        }
+    }
+
+    /// Windows leaves a full-screen window at its old size when the display changes,
+    /// for example when a projector is plugged in.
+    fn refit(&mut self, frame: &eframe::Frame) {
+        use winit::window::Fullscreen::Borderless;
+        if !cfg!(windows) || self.last_fit.elapsed() < Duration::from_secs(1) {
+            return;
+        }
+        self.last_fit = Instant::now();
+        let Some(window) = frame.winit_window() else { return };
+        let Some(monitor) = window.current_monitor() else { return };
+        if window.fullscreen().is_some()
+            && window.is_minimized() != Some(true)
+            && window.outer_size() != monitor.size()
+        {
+            window.set_fullscreen(None);
+            window.set_fullscreen(Some(Borderless(Some(monitor))));
         }
     }
 
@@ -532,6 +553,7 @@ impl eframe::App for App {
         if !self.placed {
             self.place(&ctx, frame);
         }
+        self.refit(frame);
         if ctx.input(|i| i.pointer.delta() != Vec2::ZERO || i.pointer.any_down()) {
             self.last_activity = Instant::now();
         }
@@ -688,7 +710,7 @@ fn main() -> eframe::Result {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("Title Slideshow")
-            .with_inner_size([1280.0, 720.0])
+            // No inner size: on Windows it would be applied after, and undo, full screen.
             .with_fullscreen(true),
         ..Default::default()
     };

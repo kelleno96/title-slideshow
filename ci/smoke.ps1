@@ -32,6 +32,7 @@ if ($p.HasExited) { throw "Exited early with code $($p.ExitCode)" }
 $r = New-Object RECT
 [void][U]::GetWindowRect($p.MainWindowHandle, [ref]$r)
 Write-Host "Screen $($screen.Width)x$($screen.Height), window $($r.L),$($r.T) to $($r.R),$($r.B)"
+Shot '0-launch'
 if ($r.L -gt 0 -or $r.T -gt 0 -or $r.R -lt $screen.Width -or $r.B -lt $screen.Height) { throw 'Not full screen' }
 [void][U]::SetForegroundWindow($p.MainWindowHandle)
 [System.Windows.Forms.SendKeys]::SendWait(' ')   # pause
