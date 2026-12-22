@@ -1,13 +1,13 @@
 # Title Slideshow
 
-A full-screen picture slideshow for Windows that shows each picture's **Title**
+A full-screen slideshow of pictures and movies for Windows that shows each one's **Title**
 wherever you want it. Drag the title to the top of the screen so people at the
 back of the room can read it.
 
 ## Use it
 
 1. Download `TitleSlideshow.exe` from the [latest release](../../releases/latest).
-2. Put it in the folder with your pictures and double-click it.
+2. Put it in the folder with your pictures and movies and double-click it.
 
 You can also run it from anywhere and choose a folder, or drop a folder onto it.
 There is nothing to install. Windows may say "Windows protected your PC", because
@@ -43,7 +43,19 @@ nothing is recorded or sent anywhere.
 | F | Full screen on / off |
 | Esc | Quit |
 
-It reads JPEG, PNG, GIF, BMP, WebP and TIFF, but not HEIC. Pictures play in name order.
+It reads JPEG, PNG, GIF, BMP, WebP and TIFF pictures, but not HEIC. Pictures and movies
+play in name order.
+
+## Movies
+
+Movies play once, with their sound, and then the show moves on. Pausing the show pauses
+the movie. The title and description are the **Title** and **Comments** that Explorer
+shows under Properties > Details.
+
+Windows itself does the decoding, so what plays depends on the computer. MP4, M4V, MOV,
+AVI and WMV movies normally do, and usually MKV. Some newer phone movies (HEVC), WebM and
+MPEG-2 may need a free or paid extension from the Microsoft Store. A movie that can't be
+played is skipped, so try yours on the computer you'll present with.
 
 ## Build it
 

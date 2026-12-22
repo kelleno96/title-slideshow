@@ -1,7 +1,12 @@
 /target
 /dist
 .DS_Store
-# Never commit pictures; they may be private.
+# Never commit pictures or movies; they may be private.
 *.jpg
 *.jpeg
 *.JPG
+*.mp4
+*.mov
+*.MP4
+*.MOV
+!/ci/*.mp4

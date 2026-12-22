@@ -1,4 +1,4 @@
-//! Finds pictures in a folder and decodes them on background threads.
+//! Finds pictures and movies in a folder, and decodes the pictures on background threads.
 
 use std::cmp::Ordering;
 use std::collections::HashSet;
@@ -14,9 +14,9 @@ use image::{DynamicImage, ImageDecoder, ImageReader, imageops::FilterType};
 
 const EXTENSIONS: &[&str] = &["jpg", "jpeg", "jfif", "png", "gif", "bmp", "webp", "tif", "tiff"];
 
-/// Pictures in `dir`, in Explorer-like order. Subfolders are used only if
-/// `dir` has no pictures of its own.
-pub fn list_pictures(dir: &Path, recurse: bool) -> Vec<PathBuf> {
+/// Pictures and movies in `dir`, in Explorer-like order. Subfolders are used only if
+/// `dir` has none of its own.
+pub fn list_files(dir: &Path, recurse: bool) -> Vec<PathBuf> {
     let (mut files, mut dirs) = (Vec::new(), Vec::new());
     for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
         let path = entry.path();
@@ -25,9 +25,10 @@ pub fn list_pictures(dir: &Path, recurse: bool) -> Vec<PathBuf> {
         }
         if entry.file_type().is_ok_and(|t| t.is_dir()) {
             dirs.push(path);
-        } else if path
-            .extension()
-            .is_some_and(|e| EXTENSIONS.contains(&e.to_string_lossy().to_lowercase().as_str()))
+        } else if crate::movie::is_movie(&path)
+            || path
+                .extension()
+                .is_some_and(|e| EXTENSIONS.contains(&e.to_string_lossy().to_lowercase().as_str()))
         {
             files.push(path);
         }
@@ -36,7 +37,7 @@ pub fn list_pictures(dir: &Path, recurse: bool) -> Vec<PathBuf> {
     files.sort_by(|a, b| natural_cmp(&key(a), &key(b)));
     if files.is_empty() && recurse {
         dirs.sort_by(|a, b| natural_cmp(&key(a), &key(b)));
-        files = dirs.iter().flat_map(|d| list_pictures(d, true)).collect();
+        files = dirs.iter().flat_map(|d| list_files(d, true)).collect();
     }
     files
 }
@@ -191,7 +192,8 @@ mod tests {
     #[test]
     #[ignore = "needs a folder of pictures"]
     fn real_folder() {
-        let files = list_pictures(Path::new(&std::env::var("PICTURES").unwrap()), true);
+        let mut files = list_files(Path::new(&std::env::var("PICTURES").unwrap()), true);
+        files.retain(|f| !crate::movie::is_movie(f));
         let next = std::sync::atomic::AtomicUsize::new(0);
         let (found, failed) = (Mutex::new([0; 3]), Mutex::new(Vec::new()));
         std::thread::scope(|s| {

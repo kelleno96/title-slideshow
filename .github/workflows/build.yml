@@ -49,6 +49,7 @@ jobs:
         run: |
           pip install pillow
           python ci/make_pictures.py pictures
+          Copy-Item ci/movie.mp4 "pictures/5 movie #1.mp4"
           ./ci/smoke.ps1 -Exe TitleSlideshow.exe -Pictures pictures -Out screenshots
       - uses: actions/upload-artifact@v4
         if: always()

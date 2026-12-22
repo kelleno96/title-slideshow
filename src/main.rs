@@ -2,6 +2,7 @@
 
 mod loader;
 mod meta;
+mod movie;
 mod voice;
 
 use std::collections::HashMap;
@@ -14,9 +15,12 @@ use eframe::egui::{
     StrokeKind, TextureHandle, TextureOptions, Vec2, ViewportCommand, pos2, vec2,
 };
 use loader::Loader;
+use movie::Player;
 use serde::{Deserialize, Serialize};
 
 const FADE: f32 = 0.6;
+/// A movie that takes longer than this to open is skipped.
+const MOVIE_PATIENCE: Duration = Duration::from_secs(15);
 const CONTROLS_VISIBLE: Duration = Duration::from_millis(2500);
 const TITLE_SIZE: std::ops::RangeInclusive<f32> = 0.015..=0.15;
 /// A long title shrinks until it covers no more than this much of the screen height.
@@ -138,6 +142,15 @@ struct Slide {
     /// File name without extension.
     name: String,
     texts: meta::Texts,
+    movie: Option<Movie>,
+}
+
+struct Movie {
+    player: Player,
+    /// It has been on screen, so to show it again from the start it must be opened again.
+    used: bool,
+    /// It stopped working halfway.
+    broken: bool,
 }
 
 struct Show {
@@ -148,6 +161,8 @@ struct Show {
     /// Position in `order` we are at, or waiting for.
     pos: usize,
     slides: HashMap<usize, Slide>,
+    /// Movies whose first picture hasn't arrived yet, and since when.
+    opening: HashMap<usize, (Player, Instant)>,
     shown: Option<usize>,
     previous: Option<usize>,
     shown_at: Instant,
@@ -155,7 +170,7 @@ struct Show {
 
 impl Show {
     fn open(folder: &Path, start: Option<&Path>, shuffle: bool, ctx: &egui::Context) -> Option<Self> {
-        let files = Arc::new(loader::list_pictures(folder, true));
+        let files = Arc::new(loader::list_files(folder, true));
         if files.is_empty() {
             return None;
         }
@@ -166,6 +181,7 @@ impl Show {
             files,
             pos: first.unwrap_or(0),
             slides: HashMap::new(),
+            opening: HashMap::new(),
             shown: None,
             previous: None,
             shown_at: Instant::now(),
@@ -203,45 +219,125 @@ impl Show {
         }
     }
 
-    fn update(&mut self, ctx: &egui::Context, max: [u32; 2]) {
+    fn insert(&mut self, ctx: &egui::Context, i: usize, image: egui::ColorImage, texts: meta::Texts, movie: Option<Movie>) {
+        let texture = ctx.load_texture("slide", image, TextureOptions::LINEAR);
+        let name = self.files[i].file_stem().unwrap_or_default().to_string_lossy().into();
+        self.slides.insert(i, Slide { texture, name, texts, movie });
+    }
+
+    /// Leave out a file that can't be shown.
+    fn skip(&mut self, i: usize, why: &str) {
+        eprintln!("Skipping {}: {why}", self.files[i].display());
+        if let Some(at) = self.order.iter().position(|&x| x == i) {
+            self.order.remove(at);
+            if at < self.pos {
+                self.pos -= 1;
+            }
+            if self.pos >= self.order.len() {
+                self.pos = 0;
+            }
+        }
+    }
+
+    fn update(&mut self, ctx: &egui::Context, max: [u32; 2], playing: bool) {
         while let Some((i, result)) = self.loader.poll() {
             match result {
-                Ok(p) => {
-                    let texture = ctx.load_texture("slide", p.image, TextureOptions::LINEAR);
-                    let name = self.files[i].file_stem().unwrap_or_default().to_string_lossy().into();
-                    self.slides.insert(i, Slide { texture, name, texts: p.texts });
+                Ok(p) => self.insert(ctx, i, p.image, p.texts, None),
+                Err(e) => self.skip(i, &e),
+            }
+        }
+        for i in self.opening.keys().copied().collect::<Vec<_>>() {
+            let Some((mut player, since)) = self.opening.remove(&i) else { continue };
+            match player.poll() {
+                Ok(Some(image)) => {
+                    let texts = player.texts();
+                    self.insert(ctx, i, image, texts, Some(Movie { player, used: false, broken: false }));
                 }
-                Err(e) => {
-                    eprintln!("Skipping {}: {e}", self.files[i].display());
-                    if let Some(at) = self.order.iter().position(|&x| x == i) {
-                        self.order.remove(at);
-                        if at < self.pos {
-                            self.pos -= 1;
-                        }
-                        if self.pos >= self.order.len() {
-                            self.pos = 0;
-                        }
-                    }
-                }
+                Ok(None) if since.elapsed() < MOVIE_PATIENCE => _ = self.opening.insert(i, (player, since)),
+                Ok(None) => self.skip(i, "it takes too long to open"),
+                Err(e) => self.skip(i, &e),
             }
         }
         if self.order.is_empty() {
             return;
         }
         let near = [self.at(0), self.at(1), self.at(2), self.at(-1)];
+        // Open movies are heavy, so only the next one is kept ready.
+        let near_movies = [near[0], near[1]];
         let (shown, previous) = (self.shown, self.previous);
-        self.slides.retain(|i, _| near.contains(i) || Some(*i) == shown || Some(*i) == previous);
+        self.slides.retain(|i, slide| {
+            Some(*i) == shown
+                || Some(*i) == previous
+                || match &slide.movie {
+                    Some(movie) => !movie.used && near_movies.contains(i),
+                    None => near.contains(i),
+                }
+        });
+        self.opening.retain(|i, _| near_movies.contains(i));
+        for i in near_movies {
+            if movie::is_movie(&self.files[i]) && !self.slides.contains_key(&i) && !self.opening.contains_key(&i) {
+                match Player::open(&self.files[i], max) {
+                    Ok(player) => _ = self.opening.insert(i, (player, Instant::now())),
+                    Err(e) => {
+                        self.skip(i, &e);
+                        ctx.request_repaint();
+                        return; // `near` is no longer right
+                    }
+                }
+            }
+        }
         self.loader.request(
             near.iter()
                 .enumerate()
                 .filter(|(n, i)| !near[..*n].contains(i) && !self.slides.contains_key(i))
-                .map(|(_, i)| *i),
+                .map(|(_, i)| *i)
+                .filter(|&i| !movie::is_movie(&self.files[i])),
             max,
         );
         let target = near[0];
         if self.shown != Some(target) && self.slides.contains_key(&target) {
             self.previous = self.shown.replace(target);
             self.shown_at = Instant::now();
+        }
+        for (i, slide) in &mut self.slides {
+            let Some(movie) = &mut slide.movie else { continue };
+            let on = self.shown == Some(*i);
+            movie.used |= on;
+            // Going to another slide silences this one, even while that is still loading.
+            movie.player.set_playing(on && playing && *i == target);
+            if on && !movie.broken {
+                match movie.player.poll() {
+                    Ok(Some(image)) => slide.texture.set(image, TextureOptions::LINEAR),
+                    Ok(None) => {}
+                    Err(e) => {
+                        eprintln!("Stopped {}: {e}", self.files[*i].display());
+                        movie.broken = true;
+                    }
+                }
+            }
+        }
+    }
+
+    fn movie(&self) -> Option<&Movie> {
+        self.slides.get(&self.shown?)?.movie.as_ref()
+    }
+
+    /// Whether it is time for the next slide: movies play to the end.
+    fn over(&self, seconds: f32) -> bool {
+        match self.movie() {
+            Some(movie) => movie.broken || movie.player.ended(),
+            None => self.shown_at.elapsed().as_secs_f32() >= seconds,
+        }
+    }
+
+    fn advance(&mut self) {
+        self.step(1);
+        // A movie that is all there is plays over and over.
+        if self.shown == Some(self.at(0))
+            && let Some(movie) = self.shown.and_then(|i| self.slides.get_mut(&i)?.movie.as_mut())
+            && !movie.broken
+        {
+            movie.player.restart();
         }
     }
 }
@@ -284,11 +380,11 @@ impl App {
             window_title: "",
             _awake: KeepAwake::start(),
         };
-        // What to show: something dropped on the program, else the pictures the
+        // What to show: something dropped on the program, else the files the
         // program sits next to, else the folder used last time.
         if let Some(arg) = std::env::args_os().nth(1).map(PathBuf::from) {
             app.open(&arg, ctx);
-        } else if let Some(dir) = program_folder().filter(|d| !loader::list_pictures(d, false).is_empty()) {
+        } else if let Some(dir) = program_folder().filter(|d| !loader::list_files(d, false).is_empty()) {
             app.open(&dir, ctx);
         } else if let Some(dir) = app.settings.folder.clone().filter(|d| d.is_dir()) {
             app.open(&dir, ctx);
@@ -361,12 +457,12 @@ impl App {
                 self.playing = true;
                 self.settings.folder = Some(folder.to_owned());
             }
-            None => self.message = Some(format!("No pictures found in {}", folder.display())),
+            None => self.message = Some(format!("No pictures or movies found in {}", folder.display())),
         }
     }
 
     fn choose_folder(&mut self, ctx: &egui::Context, frame: &eframe::Frame) {
-        let mut dialog = rfd::FileDialog::new().set_title("Choose the folder with your pictures");
+        let mut dialog = rfd::FileDialog::new().set_title("Choose the folder with your pictures and movies");
         if let Some(window) = frame.winit_window() {
             dialog = dialog.set_parent(window.as_ref());
         }
@@ -491,7 +587,7 @@ impl App {
             ui.painter().text(at, Align2::CENTER_CENTER, s, FontId::proportional(size), Color32::WHITE);
         };
         text(ui, -110.0, 44.0, "Title Slideshow");
-        let hint = "Choose a folder of pictures, or drop one here.  Esc to quit.";
+        let hint = "Choose a folder of pictures and movies, or drop one here.  Esc to quit.";
         text(ui, -50.0, 20.0, self.message.as_deref().unwrap_or(hint));
         let button = egui::Button::new(egui::RichText::new("Choose folder…").size(26.0));
         let rect = Rect::from_center_size(screen.center() + vec2(0.0, 30.0), vec2(260.0, 64.0));
@@ -721,10 +817,10 @@ impl eframe::App for App {
         let pixels = screen.size() * ctx.pixels_per_point();
         let max = [pixels.x, pixels.y].map(|v| (v.round() as u32).clamp(640, 8192));
         if let Some(show) = &mut self.show {
-            show.update(&ctx, max);
+            show.update(&ctx, max, self.playing);
             if show.order.is_empty() {
                 self.show = None;
-                self.message = Some("None of the pictures in that folder could be opened.".into());
+                self.message = Some("None of the pictures or movies in that folder could be opened.".into());
             }
         }
 
@@ -752,10 +848,12 @@ impl eframe::App for App {
         let waiting = show.shown != Some(show.at(0));
         if self.dragging {
             show.shown_at = show.shown_at.max(Instant::now() - Duration::from_secs_f32(FADE));
-        } else if self.playing && !waiting && age >= self.settings.seconds {
-            show.step(1);
+        } else if self.playing && !waiting && show.over(self.settings.seconds) {
+            show.advance();
             ctx.request_repaint();
         }
+
+        let (movie, opening) = (show.movie().is_some(), !show.opening.is_empty());
 
         let had_title = !titles[1].0.is_empty();
         if self.settings.show_title {
@@ -784,10 +882,15 @@ impl eframe::App for App {
 
         // Sleep until something is due to change.
         let until = |t: f32| Duration::from_secs_f32(t.max(0.0));
+        if opening {
+            ctx.request_repaint_after(Duration::from_millis(20));
+        }
         if fade < 1.0 {
             ctx.request_repaint();
         } else {
-            if self.playing && !waiting {
+            if movie && self.playing {
+                ctx.request_repaint();
+            } else if self.playing && !waiting {
                 ctx.request_repaint_after(until(self.settings.seconds - age));
             }
             if self.controls_visible() {

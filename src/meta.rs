@@ -35,13 +35,24 @@ pub fn read(exif: Option<&[u8]>, xmp: Option<&[u8]>, iptc: Option<&[u8]>) -> Tex
     }
 }
 
-/// "1951:06:09 12:00:00" to "June 9, 1951".
+impl Texts {
+    /// From what the system's own movie software found.
+    pub fn from_movie(title: Option<String>, description: Option<String>, date: Option<String>) -> Self {
+        let clean = |s: Option<String>| s.and_then(|s| clean(&s));
+        // A camera whose clock isn't set, or a program that leaves the date out, gives a
+        // time around when counting starts: 1601, 1904 or 1970.
+        let date = date.filter(|d| !["1601-", "1903-12-31", "1904-1-1", "1904-01-01", "1970-1-1", "1970-01-01"].iter().any(|n| d.starts_with(n)));
+        Self { title: clean(title), description: clean(description), date: date.and_then(|d| nice_date(&d)) }
+    }
+}
+
+/// "1951:06:09 12:00:00" or "1951-06-09T12:00:00Z" to "June 9, 1951".
 fn nice_date(s: &str) -> Option<String> {
     const MONTHS: [&str; 12] = [
         "January", "February", "March", "April", "May", "June", "July", "August", "September",
         "October", "November", "December",
     ];
-    let mut parts = s.split([':', ' ']).map(|n| n.trim().parse::<usize>().ok());
+    let mut parts = s.split([':', ' ', '-', 'T']).map(|n| n.trim().parse::<usize>().ok());
     let (year, month, day) = (parts.next()??, parts.next()??, parts.next()??);
     let month = MONTHS.get(month.checked_sub(1)?)?;
     (year > 0 && (1..=31).contains(&day)).then(|| format!("{month} {day}, {year}"))
@@ -235,6 +246,14 @@ mod tests {
         b.extend(b"1951:06:09 12:00:00\0");
         assert_eq!(read(Some(&b), None, None).date.unwrap(), "June 9, 1951");
         assert_eq!(nice_date("0000:00:00 00:00:00"), None);
+    }
+
+    #[test]
+    fn movie_texts() {
+        let text = |s: &str| Some(s.to_owned());
+        let t = Texts::from_movie(text(" A farm "), text("Untitled"), text("1951-06-09T12:00:00-0700"));
+        assert_eq!(t, Texts { title: text("A farm"), description: None, date: text("June 9, 1951") });
+        assert_eq!(Texts::from_movie(None, None, text("1904-01-01T00:00:00Z")).date, None);
     }
 
     #[test]

@@ -80,6 +80,26 @@ if ($p.MainWindowTitle -ne 'Title Slideshow (paused)') { throw "Expected to be p
 Say-Until 'slideshow play' 'Title Slideshow'
 Say-Until 'slideshow pause' 'Title Slideshow (paused)'
 
+# The last file is a 3 second movie, red on the left and blue on the right.
+function Is-Movie {
+  $b = New-Object System.Drawing.Bitmap $screen.Width, $screen.Height
+  [System.Drawing.Graphics]::FromImage($b).CopyFromScreen(0, 0, 0, 0, $b.Size)
+  $l = $b.GetPixel([int]($screen.Width * 0.1), [int]($screen.Height / 2))
+  $r = $b.GetPixel([int]($screen.Width * 0.9), [int]($screen.Height / 2))
+  Write-Host "Left $l, right $r"
+  $l.R -gt 200 -and $l.B -lt 60 -and $r.B -gt 200 -and $r.R -lt 60
+}
+[System.Windows.Forms.SendKeys]::SendWait('{HOME}'); Start-Sleep 1
+[System.Windows.Forms.SendKeys]::SendWait('{LEFT}'); Start-Sleep 5
+Shot '5-movie-paused'
+if (-not (Is-Movie)) { throw 'The movie is not shown, or did not wait' }
+[System.Windows.Forms.SendKeys]::SendWait(' '); Start-Sleep -Milliseconds 1500
+Shot '6-movie-playing'
+if (-not (Is-Movie)) { throw 'The movie did not play' }
+Start-Sleep 4
+Shot '7-after-movie'
+if (Is-Movie) { throw 'The show did not move on after the movie' }
+
 [System.Windows.Forms.SendKeys]::SendWait('{ESC}')
 if (-not $p.WaitForExit(5000)) { $p.Kill(); throw 'Esc did not quit' }
 Write-Host 'All good'
