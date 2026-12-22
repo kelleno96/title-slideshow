@@ -36,6 +36,7 @@ Shot '0-launch'
 if ($r.L -gt 0 -or $r.T -gt 0 -or $r.R -lt $screen.Width -or $r.B -lt $screen.Height) { throw 'Not full screen' }
 [void][U]::SetForegroundWindow($p.MainWindowHandle)
 [System.Windows.Forms.SendKeys]::SendWait(' ')   # pause
+[System.Windows.Forms.SendKeys]::SendWait('{HOME}')
 Start-Sleep 1
 Shot '1-start'
 

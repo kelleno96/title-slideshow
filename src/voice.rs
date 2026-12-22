@@ -235,7 +235,7 @@ impl Listener {
                 let error = listen(&microphone, &mut recognizer, &shared, &meter, &stopped, &send);
                 let Err(error) = error else { return };
                 meter.store(0, Ordering::Relaxed);
-                shared.lock().unwrap().error = Some(error);
+                shared.lock().unwrap().error = Some(explain(error));
                 if stopped.recv_timeout(Duration::from_secs(3)) != Err(RecvTimeoutError::Timeout) {
                     return;
                 }
@@ -255,6 +255,16 @@ impl Listener {
     /// Loudness from 0 to 1.
     pub fn level(&self) -> f32 {
         f32::from_bits(self.level.load(Ordering::Relaxed))
+    }
+}
+
+/// Says what to do about the one failure people are likely to meet.
+fn explain(error: String) -> String {
+    // Windows reports "access denied" when its privacy setting is off.
+    if cfg!(windows) && (error.contains("-2147024891") || error.contains("Access is denied")) {
+        "Blocked: turn on Windows Settings > Privacy > Microphone".into()
+    } else {
+        error
     }
 }
 
