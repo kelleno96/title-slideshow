@@ -16,7 +16,7 @@ cat > "$app/Info.plist" <<'P'
 <key>CFBundleName</key><string>Title Slideshow</string>
 <key>CFBundleIconFile</key><string>icon</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>1.0.0</string>
+<key>CFBundleShortVersionString</key><string>1.1.0</string>
 <key>NSHighResolutionCapable</key><true/>
 </dict></plist>
 P

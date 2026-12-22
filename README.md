@@ -14,7 +14,9 @@ There is nothing to install. Windows may say "Windows protected your PC", becaus
 the program isn't signed: click **More info**, then **Run anyway**.
 
 **Drag the title** to move it, and scroll the mouse wheel over it to change its
-size. Move the mouse to see the other controls. Everything is remembered for
+size. Move the mouse to see the other controls, including a choice of what to
+show; hover over a choice to preview it. A picture with no title shows its
+description instead, and the other way round. Everything is remembered for
 next time.
 
 | Key | |
@@ -22,7 +24,8 @@ next time.
 | Space | Pause / play |
 | → / ←, Page Down / Page Up (clickers) | Next / previous |
 | M | Move to the other screen or projector |
-| T | Show / hide titles |
+| D | Change what is shown: title, description, both, file name, or date taken |
+| T | Show / hide the text |
 | S | Shuffle |
 | O | Choose a folder |
 | Home | Back to the first picture |

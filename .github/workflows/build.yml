@@ -17,6 +17,7 @@ jobs:
             ~/.cargo/registry
             target
           key: test-${{ hashFiles('Cargo.lock') }}
+          restore-keys: test-
       - run: cargo test --locked
   windows:
     runs-on: windows-latest
@@ -28,6 +29,7 @@ jobs:
             ~/.cargo/registry
             target
           key: build-${{ hashFiles('Cargo.lock') }}
+          restore-keys: build-
       - run: cargo build --release --locked
       - run: Copy-Item target/release/title-slideshow.exe TitleSlideshow.exe
       - name: Try it out

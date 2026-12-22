@@ -1,4 +1,4 @@
-"""Makes test pictures with an IPTC caption, the way Picasa stores titles."""
+"""Makes test pictures with an IPTC headline (title) and caption (description)."""
 import struct, sys
 from pathlib import Path
 from PIL import Image, ImageDraw
@@ -14,8 +14,10 @@ for n, (color, title) in enumerate(
     path = out / f"{n}.jpg"
     im.save(path)
     if title:
-        text = title.encode()
-        rec = b"\x1c\x02\x78" + struct.pack(">H", len(text)) + text
+        rec = b""
+        for field, text in (105, title), (120, "The description. " + title):
+            text = text.encode()
+            rec += bytes([0x1C, 2, field]) + struct.pack(">H", len(text)) + text
         rec += b"\0" * (len(rec) % 2)
         body = b"Photoshop 3.0\0" + b"8BIM\x04\x04\0\0" + struct.pack(">I", len(rec)) + rec
         jpg = path.read_bytes()

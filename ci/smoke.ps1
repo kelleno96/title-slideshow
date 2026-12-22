@@ -52,6 +52,13 @@ $pos = (Settings).title_pos
 Write-Host "Title position after drag: $pos"
 if ($pos[1] -lt 0.2 -or $pos[0] -ge 0.5) { throw 'Dragging did not move the title' }
 
+foreach ($want in 'Description', 'TitleAndDescription', 'FileName', 'DateTaken', 'Title') {
+  [System.Windows.Forms.SendKeys]::SendWait('d'); Start-Sleep 1
+  $got = (Settings).text
+  if ($got -ne $want) { throw "Expected to show $want, got $got" }
+  Shot "text-$want"
+}
+
 [System.Windows.Forms.SendKeys]::SendWait('{RIGHT}'); Start-Sleep 4
 Shot '4-long-title'
 [System.Windows.Forms.SendKeys]::SendWait('{ESC}')

@@ -68,7 +68,7 @@ fn natural_cmp(a: &str, b: &str) -> Ordering {
 
 pub struct Picture {
     pub image: ColorImage,
-    pub title: Option<String>,
+    pub texts: crate::meta::Texts,
 }
 
 /// Decode, rotate upright, and shrink to fit within `max` pixels.
@@ -80,21 +80,21 @@ pub fn load(path: &Path, max: [u32; 2]) -> Result<Picture, String> {
         let exif = decoder.exif_metadata().ok().flatten();
         let xmp = decoder.xmp_metadata().ok().flatten();
         let iptc = decoder.iptc_metadata().ok().flatten();
-        let title = crate::meta::title(exif.as_deref(), xmp.as_deref(), iptc.as_deref());
+        let texts = crate::meta::read(exif.as_deref(), xmp.as_deref(), iptc.as_deref());
         let orientation = decoder.orientation().ok();
         let mut img = DynamicImage::from_decoder(decoder)?;
         if let Some(o) = orientation {
             img.apply_orientation(o);
         }
-        Ok((img, title))
+        Ok((img, texts))
     };
-    let (mut img, title) = open().map_err(|e| e.to_string())?;
+    let (mut img, texts) = open().map_err(|e| e.to_string())?;
     if img.width() > max[0] || img.height() > max[1] {
         img = img.resize(max[0], max[1], FilterType::Triangle);
     }
     let img = img.into_rgba8();
     let size = [img.width() as usize, img.height() as usize];
-    Ok(Picture { image: ColorImage::from_rgba_unmultiplied(size, img.as_raw()), title })
+    Ok(Picture { image: ColorImage::from_rgba_unmultiplied(size, img.as_raw()), texts })
 }
 
 #[derive(Default)]
@@ -193,20 +193,24 @@ mod tests {
     fn real_folder() {
         let files = list_pictures(Path::new(&std::env::var("PICTURES").unwrap()), true);
         let next = std::sync::atomic::AtomicUsize::new(0);
-        let (titled, failed) = (Mutex::new(0), Mutex::new(Vec::new()));
+        let (found, failed) = (Mutex::new([0; 3]), Mutex::new(Vec::new()));
         std::thread::scope(|s| {
             for _ in 0..6 {
                 s.spawn(|| {
                     while let Some(f) = files.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) {
                         match load(f, [1920, 1080]) {
-                            Ok(p) => *titled.lock().unwrap() += p.title.is_some() as usize,
+                            Ok(p) => {
+                                let t = [p.texts.title, p.texts.description, p.texts.date];
+                                let mut found = found.lock().unwrap();
+                                (0..3).for_each(|n| found[n] += t[n].is_some() as usize);
+                            }
                             Err(e) => failed.lock().unwrap().push((f, e)),
                         }
                     }
                 });
             }
         });
-        println!("{} pictures, {} titled, failed: {:?}", files.len(), titled.lock().unwrap(), failed.lock().unwrap());
+        println!("{} pictures; with title, description, date: {:?}; failed: {:?}", files.len(), found.lock().unwrap(), failed.lock().unwrap());
         assert!(failed.lock().unwrap().is_empty());
     }
 }

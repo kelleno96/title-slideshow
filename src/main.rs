@@ -21,9 +21,54 @@ const TITLE_SIZE: std::ops::RangeInclusive<f32> = 0.015..=0.15;
 /// A long title shrinks until it covers no more than this much of the screen height.
 const MAX_TITLE_HEIGHT: f32 = 0.45;
 
+/// What to write on the pictures.
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq)]
+enum Text {
+    Title,
+    Description,
+    TitleAndDescription,
+    FileName,
+    DateTaken,
+}
+
+impl Text {
+    const ALL: [(Self, &str); 5] = [
+        (Self::Title, "Title"),
+        (Self::Description, "Description"),
+        (Self::TitleAndDescription, "Title + description"),
+        (Self::FileName, "File name"),
+        (Self::DateTaken, "Date taken"),
+    ];
+
+    fn next(self) -> Self {
+        let at = Self::ALL.iter().position(|(t, _)| *t == self).unwrap_or(0);
+        Self::ALL[(at + 1) % Self::ALL.len()].0
+    }
+
+    /// The paragraphs to show, each with its relative text size.
+    fn of(self, slide: &Slide) -> Vec<(String, f32)> {
+        let t = &slide.texts;
+        // Better the other one than nothing.
+        let one = |a: &Option<String>, b: &Option<String>| {
+            a.iter().chain(b).take(1).map(|s| (s.clone(), 1.0)).collect()
+        };
+        match self {
+            Self::Title => one(&t.title, &t.description),
+            Self::Description => one(&t.description, &t.title),
+            Self::TitleAndDescription => match (&t.title, &t.description) {
+                (Some(a), Some(b)) if a != b => vec![(a.clone(), 1.0), (b.clone(), 0.65)],
+                _ => one(&t.title, &t.description),
+            },
+            Self::FileName => vec![(slide.name.clone(), 1.0)],
+            Self::DateTaken => one(&t.date, &None),
+        }
+    }
+}
+
 #[derive(Serialize, Deserialize, Clone, PartialEq)]
 #[serde(default)]
 struct Settings {
+    text: Text,
     /// Title position: 0 = left/top edge, 1 = right/bottom edge. Being relative to the free
     /// space around the title, any value keeps titles of every length fully on screen.
     title_pos: [f32; 2],
@@ -43,6 +88,7 @@ struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Self {
+            text: Text::Title,
             title_pos: [0.5, 0.02],
             title_size: 0.045,
             title_width: 0.9,
@@ -83,7 +129,9 @@ impl Settings {
 
 struct Slide {
     texture: TextureHandle,
-    title: Option<String>,
+    /// File name without extension.
+    name: String,
+    texts: meta::Texts,
 }
 
 struct Show {
@@ -154,7 +202,8 @@ impl Show {
             match result {
                 Ok(p) => {
                     let texture = ctx.load_texture("slide", p.image, TextureOptions::LINEAR);
-                    self.slides.insert(i, Slide { texture, title: p.title });
+                    let name = self.files[i].file_stem().unwrap_or_default().to_string_lossy().into();
+                    self.slides.insert(i, Slide { texture, name, texts: p.texts });
                 }
                 Err(e) => {
                     eprintln!("Skipping {}: {e}", self.files[i].display());
@@ -342,6 +391,12 @@ impl App {
         if hit(&[Key::T]) {
             self.settings.show_title = !self.settings.show_title;
         }
+        if hit(&[Key::D]) {
+            if self.settings.show_title {
+                self.settings.text = self.settings.text.next();
+            }
+            self.settings.show_title = true;
+        }
         if hit(&[Key::S]) {
             self.toggle_shuffle();
         }
@@ -380,18 +435,21 @@ impl App {
         }
     }
 
-    fn draw_title(&mut self, ui: &mut egui::Ui, title: &str, alpha: f32, interactive: bool) {
+    fn draw_title(&mut self, ui: &mut egui::Ui, text: &[(String, f32)], alpha: f32, interactive: bool) {
         let screen = ui.max_rect();
         let pad = screen.height() * 0.014 * vec2(1.6, 1.0);
         let wrap = screen.width() * self.settings.title_width - 2.0 * pad.x;
         let mut size = self.settings.title_size * screen.height();
         let galley = loop {
-            let mut job = egui::text::LayoutJob::simple(
-                title.to_owned(),
-                FontId::proportional(size),
-                Color32::WHITE,
-                wrap,
-            );
+            let mut job = egui::text::LayoutJob::default();
+            job.wrap.max_width = wrap;
+            for (n, (paragraph, scale)) in text.iter().enumerate() {
+                let format = egui::TextFormat::simple(FontId::proportional(size * scale), Color32::WHITE);
+                if n > 0 {
+                    job.append("\n", 0.0, format.clone());
+                }
+                job.append(paragraph, 0.0, format);
+            }
             job.halign = Align::Center;
             let galley = ui.fonts_mut(|f| f.layout_job(job));
             if galley.size().y <= screen.height() * MAX_TITLE_HEIGHT || size < 9.0 {
@@ -509,8 +567,30 @@ impl App {
                 });
                 ui.add_space(6.0);
                 ui.horizontal(|ui| {
+                    ui.label("Show");
+                    let slide = self.show.as_ref().and_then(|s| s.slides.get(&s.shown?));
                     let s = &mut self.settings;
-                    ui.checkbox(&mut s.show_title, "Title");
+                    for (text, label) in Text::ALL {
+                        // Hovering previews what this would say on the current picture.
+                        let preview = slide.map_or(Vec::new(), |s| text.of(s));
+                        let preview: Vec<_> = preview.into_iter().map(|(t, _)| t).collect();
+                        let on = s.show_title && s.text == text;
+                        let mut button = ui.selectable_label(on, label);
+                        if !preview.is_empty() {
+                            button = button.on_hover_text(preview.join("\n"));
+                        }
+                        if button.clicked() {
+                            s.text = text;
+                            s.show_title = true;
+                        }
+                    }
+                    if ui.selectable_label(!s.show_title, "Nothing").clicked() {
+                        s.show_title = false;
+                    }
+                });
+                ui.add_space(6.0);
+                ui.horizontal(|ui| {
+                    let s = &mut self.settings;
                     ui.add_enabled_ui(s.show_title, |ui| {
                         for (label, value, range) in [
                             ("Size", &mut s.title_size, TITLE_SIZE),
@@ -589,7 +669,7 @@ impl eframe::App for App {
             }
         }
         let titles = layers.map(|(i, alpha)| {
-            (i.and_then(|i| show.slides.get(&i)).and_then(|s| s.title.clone()), alpha)
+            (i.and_then(|i| show.slides.get(&i)).map_or(Vec::new(), |s| self.settings.text.of(s)), alpha)
         });
 
         // Move on, unless someone is busy with the title.
@@ -601,10 +681,10 @@ impl eframe::App for App {
             ctx.request_repaint();
         }
 
-        let had_title = titles[1].0.is_some();
+        let had_title = !titles[1].0.is_empty();
         if self.settings.show_title {
             for (n, (title, alpha)) in titles.into_iter().enumerate() {
-                if let Some(title) = title {
+                if !title.is_empty() {
                     self.draw_title(ui, &title, alpha, n == 1);
                 }
             }
