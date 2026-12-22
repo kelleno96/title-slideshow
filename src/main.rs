@@ -208,7 +208,7 @@ struct App {
 impl App {
     fn new(ctx: &egui::Context) -> Self {
         install_font(ctx);
-        ctx.set_visuals(egui::Visuals::dark());
+        ctx.set_theme(egui::Theme::Dark);
         let settings = Settings::load();
         let mut app = Self {
             saved: settings.clone(),
