@@ -61,6 +61,24 @@ foreach ($want in 'Description', 'TitleAndDescription', 'FileName', 'DateTaken',
 
 [System.Windows.Forms.SendKeys]::SendWait('{RIGHT}'); Start-Sleep 4
 Shot '4-long-title'
+# Speak commands. Default output and microphone are two ends of a virtual cable.
+Add-Type -AssemblyName System.Speech
+$speech = New-Object System.Speech.Synthesis.SpeechSynthesizer
+$speech.Rate = -2
+function Say-Until($words, $title) {
+  foreach ($try in 1..5) {
+    $speech.Speak($words); Start-Sleep 3
+    [void][U]::SetCursorPos(200 + $try, 60); Start-Sleep -Milliseconds 500
+    Shot "voice-$($words -replace ' ', '-')-$try"
+    $p.Refresh()
+    if ($p.MainWindowTitle -eq $title) { Write-Host "'$words' worked on try $try"; return }
+  }
+  throw "'$words' was not recognised; the title is '$($p.MainWindowTitle)'"
+}
+if ($p.MainWindowTitle -ne 'Title Slideshow (paused)') { throw "Expected to be paused: $($p.MainWindowTitle)" }
+Say-Until 'slideshow play' 'Title Slideshow'
+Say-Until 'slideshow pause' 'Title Slideshow (paused)'
+
 [System.Windows.Forms.SendKeys]::SendWait('{ESC}')
 if (-not $p.WaitForExit(5000)) { $p.Kill(); throw 'Esc did not quit' }
 Write-Host 'All good'

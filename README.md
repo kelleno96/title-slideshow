@@ -19,6 +19,17 @@ show; hover over a choice to preview it. A picture with no title shows its
 description instead, and the other way round. Everything is remembered for
 next time.
 
+## Voice commands
+
+Say **"slideshow pause"**, **"slideshow play"** or **"slideshow back"**, followed by
+a short silence. Say it again if it's missed; background noise makes that more likely.
+
+Move the mouse to turn voice commands off or choose a microphone. The bar moves
+when the microphone picks up sound. Speech is recognised on your own computer:
+nothing is recorded or sent anywhere.
+
+## Keys
+
 | Key | |
 |---|---|
 | Space | Pause / play |
@@ -37,3 +48,7 @@ It reads JPEG, PNG, GIF, BMP, WebP and TIFF, but not HEIC. Pictures play in name
 ## Build it
 
 `cargo build --release`, or `./build-mac.sh` for a Mac app.
+
+Speech recognition uses [Moonshine](https://github.com/moonshine-ai/moonshine) Tiny
+(English, MIT license) and [Silero VAD](https://github.com/snakers4/silero-vad) (MIT),
+run by [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) (Apache 2.0).

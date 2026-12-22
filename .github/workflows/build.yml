@@ -32,6 +32,11 @@ jobs:
           restore-keys: build-
       - run: cargo build --release --locked
       - run: Copy-Item target/release/title-slideshow.exe TitleSlideshow.exe
+      - name: Install a virtual sound cable
+        run: |
+          git clone -q https://github.com/LABSN/sound-ci-helpers ../sound
+          git -C ../sound checkout -q 8d23f568d34e481a2ce2bc94445795476d29b53a
+          ../sound/windows/setup_sound.ps1
       - name: Try it out
         run: |
           pip install pillow

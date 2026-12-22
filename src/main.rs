@@ -2,6 +2,7 @@
 
 mod loader;
 mod meta;
+mod voice;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -83,6 +84,9 @@ struct Settings {
     shuffle: bool,
     folder: Option<PathBuf>,
     monitor: Option<String>,
+    voice: bool,
+    /// The chosen microphone's id and name; `None` for the system's default.
+    microphone: Option<(String, String)>,
 }
 
 impl Default for Settings {
@@ -98,6 +102,8 @@ impl Default for Settings {
             shuffle: false,
             folder: None,
             monitor: None,
+            voice: true,
+            microphone: None,
         }
     }
 }
@@ -251,6 +257,10 @@ struct App {
     /// Monitors are only known once the window exists.
     placed: bool,
     last_fit: Instant,
+    /// Present while voice commands are on.
+    listener: Option<voice::Listener>,
+    heard: Option<(voice::Command, Instant)>,
+    window_title: &'static str,
     _awake: KeepAwake,
 }
 
@@ -269,6 +279,9 @@ impl App {
             last_activity: Instant::now(),
             placed: false,
             last_fit: Instant::now(),
+            listener: None,
+            heard: None,
+            window_title: "",
             _awake: KeepAwake::start(),
         };
         // What to show: something dropped on the program, else the pictures the
@@ -280,7 +293,59 @@ impl App {
         } else if let Some(dir) = app.settings.folder.clone().filter(|d| d.is_dir()) {
             app.open(&dir, ctx);
         }
+        app.restart_listener(ctx);
         app
+    }
+
+    fn restart_listener(&mut self, ctx: &egui::Context) {
+        let microphone = self.settings.microphone.as_ref().map(|(id, _)| id.clone());
+        self.listener = self.settings.voice.then(|| voice::Listener::start(microphone, ctx.clone()));
+    }
+
+    fn voice_commands(&mut self) {
+        while let Some(command) = self.listener.as_ref().and_then(|l| l.poll()) {
+            self.heard = Some((command, Instant::now()));
+            match command {
+                voice::Command::Pause => self.playing = false,
+                voice::Command::Play => self.playing = true,
+                voice::Command::Back => self.step(-1),
+            }
+        }
+    }
+
+    fn voice_controls(&mut self, ui: &mut egui::Ui) {
+        let before = (self.settings.voice, self.settings.microphone.clone());
+        ui.checkbox(&mut self.settings.voice, "Voice commands")
+            .on_hover_text("Say “slideshow pause”, “slideshow play” or “slideshow back”");
+        if let Some(listener) = &self.listener {
+            let status = listener.status();
+            let chosen = &mut self.settings.microphone;
+            let name = chosen.as_ref().map_or("Default microphone", |(_, name)| name).to_owned();
+            egui::ComboBox::from_id_salt("microphone").width(260.0).truncate().selected_text(name).show_ui(ui, |ui| {
+                ui.selectable_value(chosen, None, "Default microphone");
+                for microphone in status.microphones {
+                    let name = microphone.1.clone();
+                    ui.selectable_value(chosen, Some(microphone), name);
+                }
+            });
+            match status.error {
+                Some(error) => _ = ui.colored_label(Color32::LIGHT_RED, error),
+                None => {
+                    // Moves with the sound, to show that the right microphone is chosen.
+                    ui.add(egui::ProgressBar::new(listener.level()).desired_width(100.0));
+                    ui.ctx().request_repaint_after(Duration::from_millis(60));
+                    match self.heard {
+                        Some((command, at)) if at.elapsed() < Duration::from_secs(4) => {
+                            ui.label(format!("Heard “{command:?}”"))
+                        }
+                        _ => ui.weak("“Slideshow pause / play / back”"),
+                    };
+                }
+            }
+        }
+        if before != (self.settings.voice, self.settings.microphone.clone()) {
+            self.restart_listener(ui.ctx());
+        }
     }
 
     fn open(&mut self, path: &Path, ctx: &egui::Context) {
@@ -609,9 +674,14 @@ impl App {
                         ui.weak("or drag it");
                     });
                 });
+                ui.add_space(6.0);
+                ui.horizontal(|ui| self.voice_controls(ui));
             });
         });
-        if response.response.contains_pointer() || ctx.egui_is_using_pointer() {
+        if response.response.contains_pointer()
+            || ctx.egui_is_using_pointer()
+            || egui::Popup::is_any_open(ctx)
+        {
             self.last_activity = Instant::now();
         }
     }
@@ -638,6 +708,12 @@ impl eframe::App for App {
             self.last_activity = Instant::now();
         }
         self.keys(&ctx, frame);
+        self.voice_commands();
+        let title = if self.playing { "Title Slideshow" } else { "Title Slideshow (paused)" };
+        if self.window_title != title {
+            self.window_title = title;
+            ctx.send_viewport_cmd(ViewportCommand::Title(title.into()));
+        }
         if let Some(path) = ctx.input(|i| i.raw.dropped_files.first().map(|f| f.path().to_owned())) {
             self.open(&path, &ctx);
         }
